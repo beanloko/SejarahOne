@@ -1,16 +1,19 @@
 # SejarahOne — Bean Loko Edu
 
-Salinan kod sumber SejarahOne versi 3 untuk GitHub.
+Webapp ulang kaji Sejarah sekolah menengah. Versi 4 mengekalkan Google Login untuk penyumbang melalui Firebase Authentication CheckMath, tanpa kod jemputan atau kelulusan pentadbir.
 
-- Sumber: versi diterbitkan 3 (commit asal `456bace61db7ae14824182f2d81c8dc0a3fb7a23`).
-- `web/`: antaramuka, nota, soalan dan aset grafik.
-- `worker/`: logik pelayan dan API.
-- `drizzle/`: skema pangkalan data.
-- `scripts/`: arahan bina, pratonton tempatan dan ujian.
+## Portal guru
+
+- Log masuk menggunakan akaun Google dengan e-mel disahkan.
+- Pilih tingkatan, kurikulum, bab/subtopik dan jenis soalan.
+- Pratonton, sahkan kandungan asal dan terbitkan secara terus selepas validasi format.
+- Tarik balik soalan sendiri sahaja. Sumbangan guru disimpan dalam database D1 SejarahOne, bukan Firestore CheckMath.
+- Google Login mengesahkan akaun Google, bukan status profesion guru. Semakan automatik format bukan jaminan ketepatan fakta.
+- Soalan lama berstatus belum diluluskan tidak diterbitkan secara retroaktif.
 
 ## Jalankan secara tempatan
 
-Pasang Node.js 24 atau versi lebih baharu, kemudian buka terminal dalam folder ini.
+Node.js 24 atau lebih baharu diperlukan.
 
 ```sh
 npm run build
@@ -18,10 +21,13 @@ npm test
 npm run dev
 ```
 
-Pratonton setempat biasanya dibuka pada `http://localhost:4173`.
+Pratonton: http://localhost:4173. Pratonton menggunakan pangkalan data SQLite sementara. Ujian menggunakan simulasi respons Firebase yang tidak memerlukan akaun Google sebenar.
 
-## Hosting dan keselamatan
+## Konfigurasi produksi
 
-Fail `.openai/hosting.json` mengandungi konfigurasi contoh; ID projek asal dan ID pangkalan data sengaja tidak disertakan. Fail binaan `dist/` dijana semula dengan `npm run build`. Kod ini memerlukan konfigurasi baharu untuk hosting produksi, pangkalan data D1, pengesahan pengguna, dan rahsia pelayan ADMIN_SETUP_CODE. Jangan masukkan rahsia sebenar ke GitHub.
-
-Pangkalan data produksi, akaun pengguna, data pelajar, rekod guru dan rahsia pelayan tidak termasuk dalam eksport ini.
+- `web/firebase-config.js` ialah konfigurasi aplikasi web Firebase awam bagi projek CheckMath. Ia bukan kata laluan atau kunci akaun perkhidmatan. Firebase hanya digunakan untuk pengesahan identiti.
+- Firebase Console → Authentication → Settings → Authorized domains: pastikan domain SejarahOne (`checksejarah-beanloko.glisteningmackerel32.chatgpt.site`) dan mana-mana domain hosting baharu tersenarai. Google sign-in mesti diaktifkan.
+- Worker mengesahkan Firebase ID Token menggunakan API rasmi Google sebelum membaca atau mengubah soalan milik penyumbang.
+- Worker memerlukan binding pangkalan data D1 bernama `DB`. Jalankan migrasi `drizzle/0000_question_bank.sql` pada pangkalan data baharu.
+- Pada GitHub, `.openai/hosting.json` ialah konfigurasi contoh (tanpa ID Site sebenar). `dist/` dijana semula dengan `npm run build`.
+- Akaun pengguna, data pelajar, data produksi dan rahsia pelayan tidak dimasukkan ke repository.

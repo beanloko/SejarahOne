@@ -3,28 +3,56 @@ const JSON_HEADERS={"content-type":"application/json; charset=utf-8","cache-cont
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:JSON_HEADERS});
 const err=(message,status=400)=>json({error:message},status);
 const now=()=>Date.now();
-function identity(req){return req.headers.get("oai-authenticated-user-id")||null}
 function clean(s,max){return typeof s==="string"?s.trim().slice(0,max):""}
 function integer(v){return v===null||v===undefined||v===""?null:Number(v)}
-async function hash(s){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("")}
-async function sameCode(a,b){if(!a||!b)return false;const [x,y]=await Promise.all([hash(a),hash(b)]);let diff=0;for(let i=0;i<x.length;i++)diff|=x.charCodeAt(i)^y.charCodeAt(i);return diff===0}
-async function roleFor(db,id){if(!id)return null;return (await db.prepare("SELECT role FROM teacher_roles WHERE user_id=?").bind(id).first())?.role||null}
-async function publicationMode(db){return (await db.prepare("SELECT value FROM app_settings WHERE key='publication'").first())?.value==="direct"?"direct":"review"}
+function tokenClaims(token){
+ try{
+  const parts=token.split(".");
+  if(parts.length!==3||parts.some(x=>!x||!/^[A-Za-z0-9_-]+$/.test(x)))return null;
+  const decode=s=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))));
+  const h=decode(parts[0]),p=decode(parts[1]),t=Math.floor(now()/1000);
+  if(h.alg!=="RS256"||typeof h.kid!=="string"||p.aud!==FIREBASE_CONFIG.projectId||p.iss!=="https://securetoken.google.com/"+FIREBASE_CONFIG.projectId||typeof p.sub!=="string"||!p.sub||p.sub.length>128||!Number.isFinite(p.exp)||p.exp<=t||!Number.isFinite(p.iat)||p.iat>t+60||!Number.isFinite(p.auth_time)||p.auth_time>t+60||p.email_verified!==true||p.firebase?.sign_in_provider!=="google.com")return null;
+  return p;
+ }catch{return null}
+}
+async function googleIdentity(req){
+ const token=req.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1];
+ if(!token||token.length>12000)return null;
+ const claims=tokenClaims(token);
+ if(!claims)return null;
+ // Google validates the signed ID token and returns the associated Firebase account.
+ // Never accept client identity headers, decoded claims alone, or user-supplied UIDs.
+ const res=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(FIREBASE_CONFIG.apiKey),{
+  method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token})
+ });
+ if(res.status===400||res.status===401||res.status===403)return null;
+ if(!res.ok)throw Error("Firebase authentication unavailable");
+ const user=(await res.json()).users?.[0];
+ if(!user||user.localId!==claims.sub||user.emailVerified!==true||user.disabled===true||!user.providerUserInfo?.some(x=>x.providerId==="google.com"))return null;
+ if(Number.isFinite(Number(user.validSince))&&claims.auth_time<Number(user.validSince))return null;
+ return "firebase:"+user.localId;
+}
+function safeText(v,max,optional=false){
+ if(typeof v!=="string"||v.length>max||(!optional&&!v.trim()))return false;
+ return !/(?:https?:|www\.|@|<\s*[a-z/!]|\b(?:porn|porno|lucah|whatsapp|telegram|bunuh diri|judi)\b)/i.test(v);
+}
 function publicQuestion(row){let options=[];try{options=JSON.parse(row.options_json||"[]")}catch{};return {id:row.id,chapter_id:row.chapter_id,level:row.level,curriculum:row.curriculum,subtopic:row.subtopic,scope:row.scope,exam_set:row.exam_set,kind:row.kind,prompt:row.prompt,options,correct_index:row.correct_index,model_answer:row.model_answer,explanation:row.explanation,status:row.status,created_at:row.created_at}}
 async function body(req){if(!req.headers.get("content-type")?.includes("application/json"))throw new Error("Format permintaan tidak sah.");const text=await req.text();if(text.length>18000)throw new Error("Permintaan terlalu panjang.");return JSON.parse(text)}
 function validateQuestion(v){
- const chapter=CATALOG[v.chapter_id];if(!chapter)return {error:"Pilih bab yang sah."};
+ const chapter=Object.hasOwn(CATALOG,v.chapter_id)?CATALOG[v.chapter_id]:null;if(!chapter)return {error:"Pilih bab yang sah."};
  const subtopic=clean(v.subtopic,120);if(subtopic&&!chapter.points.includes(subtopic))return {error:"Pilih subtopik yang sah."};
  const scope=v.scope;if(!["practice","exam","both"].includes(scope))return {error:"Pilih penggunaan soalan."};
  let set=integer(v.exam_set);if(scope==="practice")set=null;else if(!Number.isInteger(set)||set<1||set>(chapter.level===5?5:3))return {error:"Pilih set kertas ujian."};
  const kind=v.kind;if(!["mcq","structured"].includes(kind))return {error:"Pilih jenis soalan."};
+ if(!safeText(v.prompt,700)||!safeText(v.explanation??"",1000,true))return {error:"Kandungan tidak sah: elakkan pautan, maklumat peribadi atau kandungan tidak sesuai."};
  const prompt=clean(v.prompt,700),explanation=clean(v.explanation,1000);if(prompt.length<8)return {error:"Soalan terlalu pendek."};if(v.attestation!==true)return {error:"Sila sahkan kandungan asal, tepat dan sesuai untuk pelajar."};
- if(kind==="mcq"){const options=Array.isArray(v.options)?v.options.map(o=>clean(o,400)):[];const correct=integer(v.correct_index);if(options.length!==4||options.some(o=>!o)||new Set(options.map(s=>s.toLowerCase())).size!==4||!Number.isInteger(correct)||correct<0||correct>3)return {error:"Masukkan empat pilihan unik dan jawapan betul."};return {chapter,subtopic,scope,set,kind,prompt,options,correct,model:options[correct],explanation};}
+ if(kind==="mcq"){const options=Array.isArray(v.options)&&v.options.every(o=>safeText(o,400))?v.options.map(o=>clean(o,400)):[];const correct=integer(v.correct_index);if(options.length!==4||options.some(o=>!o)||new Set(options.map(s=>s.toLowerCase())).size!==4||!Number.isInteger(correct)||correct<0||correct>3)return {error:"Masukkan empat pilihan unik dan jawapan betul."};return {chapter,subtopic,scope,set,kind,prompt,options,correct,model:options[correct],explanation};}
+ if(!safeText(v.model_answer,1200))return {error:"Skema jawapan tidak sah atau mengandungi kandungan tidak sesuai."};
  const model=clean(v.model_answer,1200);if(model.length<4)return {error:"Masukkan skema jawapan."};return {chapter,subtopic,scope,set,kind,prompt,options:[],correct:null,model,explanation}
 }
 async function api(req,env,url){
  const db=env.DB;if(!db)return err("Bank soalan belum bersedia.",503);
- const path=url.pathname,method=req.method,id=identity(req);
+ const path=url.pathname,method=req.method;
  if(method==="POST"){
   const origin=req.headers.get("origin");
   if(origin&&origin!==url.origin)return err("Permintaan rentas laman tidak dibenarkan.",403)
@@ -38,56 +66,29 @@ async function api(req,env,url){
   const rows=(await db.prepare(sql).bind(...params).all()).results||[];
   return json({questions:rows.map(publicQuestion)})
  }
- if(path==="/api/teacher/status"&&method==="GET"){
-  const role=await roleFor(db,id);const hasAdmin=!!(await db.prepare("SELECT user_id FROM teacher_roles WHERE role='admin' LIMIT 1").first());
-  return json({authenticated:!!id,role,setupAvailable:!!env.ADMIN_SETUP_CODE&&!hasAdmin,publication:await publicationMode(db)})
- }
- if(!id)return err("Log masuk ChatGPT diperlukan untuk portal guru.",401);
- const role=await roleFor(db,id);
- if(path==="/api/admin/setup"&&method==="POST"){
-  if(role==="admin")return json({role:"admin"});
-  const v=await body(req);
-  if(!env.ADMIN_SETUP_CODE||!(await sameCode(clean(v.code,100),env.ADMIN_SETUP_CODE)))return err("Kod persediaan tidak sah.",403);
-  // Single administrator bootstrap, allowed only while no admin exists.
-  const result=await db.prepare("INSERT INTO teacher_roles(user_id,role,created_at) SELECT ?,'admin',? WHERE NOT EXISTS (SELECT 1 FROM teacher_roles WHERE role='admin') ON CONFLICT(user_id) DO UPDATE SET role='admin'").bind(id,now()).run();
-  if(!result.meta?.changes)return err("Pentadbir sudah didaftarkan.",409);
-  return json({role:"admin"})
- }
- if(path==="/api/teacher/claim"&&method==="POST"){
-  if(role)return json({role});
-  const v=await body(req),code=clean(v.code,100).toUpperCase();if(!code)return err("Masukkan kod jemputan.");
-  const digest=await hash(code);
-  const claimed=await db.prepare("UPDATE teacher_invites SET used_by=? WHERE code_hash=? AND used_by IS NULL AND expires_at>?").bind(id,digest,now()).run();
-  if(!claimed.meta?.changes)return err("Kod jemputan tidak sah, digunakan atau tamat tempoh.",403);
-  await db.prepare("INSERT INTO teacher_roles(user_id,role,created_at) VALUES (?,'teacher',?) ON CONFLICT(user_id) DO NOTHING").bind(id,now()).run();
-  return json({role:"teacher"})
- }
- if(!role)return err("Akses guru belum disahkan.",403);
+ if(!path.startsWith("/api/teacher/"))return err("Laluan tidak dijumpai.",404);
+ let id;try{id=await googleIdentity(req)}catch{return err("Perkhidmatan Google Login belum dapat dihubungi. Cuba semula.",503)}
+ if(path==="/api/teacher/status"&&method==="GET")return json({authenticated:!!id,publication:"direct"});
+ if(!id)return err("Log masuk Google diperlukan untuk sumbangan soalan.",401);
  if(path==="/api/teacher/questions"&&method==="GET"){
-  let sql="SELECT * FROM questions WHERE created_by=? ORDER BY created_at DESC LIMIT 100";let data=(await db.prepare(sql).bind(id).all()).results||[];return json({questions:data.map(publicQuestion)})
+  const rows=(await db.prepare("SELECT * FROM questions WHERE created_by=? ORDER BY created_at DESC LIMIT 100").bind(id).all()).results||[];
+  return json({questions:rows.map(publicQuestion)})
  }
  if(path==="/api/teacher/questions"&&method==="POST"){
-  const v=await body(req),q=validateQuestion(v);if(q.error)return err(q.error);
-  const recent=await db.prepare("SELECT COUNT(*) AS n FROM questions WHERE created_by=? AND created_at>?").bind(id,now()-86400000).first();if((recent?.n||0)>=50)return err("Had sumbangan harian dicapai. Cuba lagi esok.",429);
-  const status=(role==="admin"||await publicationMode(db)==="direct")?"approved":"pending",qid=crypto.randomUUID(),t=now();
-  await db.prepare("INSERT INTO questions (id,created_by,chapter_id,level,curriculum,subtopic,scope,exam_set,kind,prompt,options_json,correct_index,model_answer,explanation,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(qid,id,v.chapter_id,q.chapter.level,q.chapter.curriculum,q.subtopic,q.scope,q.set,q.kind,q.prompt,JSON.stringify(q.options),q.correct,q.model,q.explanation,status,t,t).run();
+  let v;try{v=await body(req)}catch{return err("Format permintaan tidak sah.")}
+  if(!v||typeof v!=="object")return err("Format permintaan tidak sah.");
+  const q=validateQuestion(v);if(q.error)return err(q.error);
+  const status="approved",qid=crypto.randomUUID(),t=now();
+  const inserted=await db.prepare("INSERT INTO questions (id,created_by,chapter_id,level,curriculum,subtopic,scope,exam_set,kind,prompt,options_json,correct_index,model_answer,explanation,status,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM questions WHERE created_by=? AND created_at>?)<50").bind(qid,id,v.chapter_id,q.chapter.level,q.chapter.curriculum,q.subtopic,q.scope,q.set,q.kind,q.prompt,JSON.stringify(q.options),q.correct,q.model,q.explanation,status,t,t,id,t-86400000).run();
+  if(!inserted.meta?.changes)return err("Had sumbangan harian dicapai. Cuba lagi esok.",429);
   return json({id:qid,status},201)
  }
- if(role!=="admin")return err("Akses pentadbir diperlukan.",403);
- if(path==="/api/admin/invite"&&method==="POST"){
-  const code="GURU-"+[...crypto.getRandomValues(new Uint8Array(10))].map(x=>x.toString(16).padStart(2,"0")).join("").toUpperCase(),t=now();await db.prepare("INSERT INTO teacher_invites(code_hash,created_at,expires_at) VALUES(?,?,?)").bind(await hash(code),t,t+7*86400000).run();return json({code,expires_at:t+7*86400000},201)
- }
- if(path==="/api/admin/questions"&&method==="GET"){
-  const status=url.searchParams.get("status")||"pending";if(!["pending","approved","rejected"].includes(status))return err("Status tidak sah.");
-  const rows=(await db.prepare("SELECT * FROM questions WHERE status=? ORDER BY created_at DESC LIMIT 200").bind(status).all()).results||[];return json({questions:rows.map(publicQuestion)})
- }
- if(path==="/api/admin/moderate"&&method==="POST"){
-  const v=await body(req);if(!["approved","rejected"].includes(v.status)||typeof v.id!=="string")return err("Keputusan tidak sah.");
-  const r=await db.prepare("UPDATE questions SET status=?,updated_at=? WHERE id=?").bind(v.status,now(),v.id).run();if(!r.meta?.changes)return err("Soalan tidak dijumpai.",404);return json({status:v.status})
- }
- if(path==="/api/admin/publication"&&method==="POST"){
-  const v=await body(req);if(!["review","direct"].includes(v.mode))return err("Pilihan tidak sah.");
-  await db.prepare("INSERT INTO app_settings(key,value) VALUES('publication',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(v.mode).run();return json({publication:v.mode})
+ if(path==="/api/teacher/withdraw"&&method==="POST"){
+  let v;try{v=await body(req)}catch{return err("Format permintaan tidak sah.")}
+  if(typeof v?.id!=="string"||v.id.length>100)return err("ID soalan tidak sah.");
+  const r=await db.prepare("UPDATE questions SET status='rejected',updated_at=? WHERE id=? AND created_by=? AND status='approved'").bind(now(),v.id,id).run();
+  if(!r.meta?.changes)return err("Soalan tidak dijumpai atau bukan sumbangan anda.",404);
+  return json({status:"rejected"})
  }
  return err("Laluan tidak dijumpai.",404)
 }
