@@ -9,7 +9,7 @@ async function api(path,body){
  const token=await signedInUser.getIdToken();
  const opt={headers:{Authorization:"Bearer "+token}};
  if(body!==undefined){opt.method="POST";opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body)}
- const res=await fetch(path,opt);let d;try{d=await res.json()}catch{throw Error("Bank soalan tidak dapat dihubungi.")}
+ const res=await fetch(sejarahApi(path),opt);let d;try{d=await res.json()}catch{throw Error("Bank soalan tidak dapat dihubungi.")}
  if(!res.ok)throw Error(d.error||"Permintaan gagal.");return d;
 }
 function errorText(err){say(err?.message||"Permintaan gagal.")}

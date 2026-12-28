@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1c37">
+<title>SejarahOne — Nota Sejarah Tingkatan 1–5</title>
+<meta name="description" content="Nota ringkas Sejarah KSSM Tingkatan 1 hingga 5, panduan topik KP2027 dan kad imbas. Dibangunkan oleh Bean Loko Edu.">
+<link rel="icon" href="sejarahone-logo.png" type="image/png">
+<link rel="apple-touch-icon" href="sejarahone-logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="needs-login">
+<section id="loginScreen" class="login-screen" aria-labelledby="loginTitle">
+ <div class="login-card">
+   <div class="login-brand-panel">
+     <img src="sejarahone-logo.png" alt="SejarahOne" width="220" height="220">
+     <h1>Satu aplikasi,<br><em>seluruh Sejarah.</em></h1>
+     <p>Nota ringkas, kad imbas, latihan dan kertas ujian Tingkatan 1–5.</p>
+     <div class="login-features"><span>✓ 46 bab KSSM</span><span>✓ Panduan KP2027</span><span>✓ Latihan &amp; ujian</span></div>
+   </div>
+   <div class="login-form-panel">
+     <p class="page-tag">Portal pelajar</p>
+     <h2 id="loginTitle">Selamat datang!</h2>
+     <p class="subtext">Masukkan nama panggilan dan tingkatan untuk mula belajar.</p>
+     <form id="studentLogin" class="student-form">
+       <label for="studentName">Nama pelajar</label>
+       <input id="studentName" name="studentName" maxlength="40" autocomplete="off" placeholder="Nama panggilan anda" required>
+       <label for="studentLevel">Tingkatan</label>
+       <select id="studentLevel" name="studentLevel" required>
+        <option value="">Pilih tingkatan</option><option value="1">Tingkatan 1</option><option value="2">Tingkatan 2</option><option value="3">Tingkatan 3</option><option value="4">Tingkatan 4</option><option value="5">Tingkatan 5</option>
+       </select>
+       <div id="accessPreview" class="access-preview">Anda boleh belajar tingkatan sendiri dan tingkatan sebelumnya.</div>
+       <button class="primary login-submit" type="submit">Mula belajar</button>
+     </form>
+     <p class="privacy-note">Gunakan nama panggilan. Nama, rekod ulang kaji dan markah pelajar disimpan pada pelayar ini, bukan dihantar ke portal guru.</p>
+     <div class="login-divider"></div>
+     <a class="secondary teacher-entry" href="teacher.html">Portal guru · Sumbang soalan</a>
+     <p class="login-credit">Dibangunkan oleh <strong>Bean Loko Edu</strong></p>
+   </div>
+ </div>
+</section>
+<aside class="sidebar">
+  <a class="brand" href="#" id="home-logo"><span class="logo brand-logo" aria-hidden="true"></span><span>Sejarah<span class="brand-accent">One</span><small>BEAN LOKO EDU</small></span></a>
+  <nav aria-label="Menu utama">
+    <p class="navlabel">Pembelajaran</p>
+    <button class="navbtn active" data-view="home"><span class="navicon">⌂</span> Utama</button>
+    <button class="navbtn" data-view="chapters"><span class="navicon">▤</span> Semua bab</button>
+    <button class="navbtn" data-view="practice"><span class="navicon">✎</span> Latihan bab</button>
+    <button class="navbtn" data-view="exam"><span class="navicon">▧</span> Kertas ujian</button>
+    <button class="navbtn" data-view="flash"><span class="navicon">◇</span> Kad imbas</button>
+    <button class="navbtn" data-view="saved"><span class="navicon">☆</span> Nota disimpan <span id="savedCount" class="pill"></span></button>
+    <button class="navbtn" data-view="progress"><span class="navicon">▥</span> Kemajuan</button>
+    <p class="navlabel second">Rujukan</p>
+    <a class="navbtn teacher-nav" href="teacher.html"><span class="navicon">＋</span> Portal guru</a>
+    <button class="navbtn" data-view="sources"><span class="navicon">◎</span> Kurikulum &amp; sumber</button>
+  </nav>
+  <div class="side-tip"><div class="side-tip-title">Teknik 3 langkah</div><p>Kenal fakta. Faham kaitan. Ingat semula tanpa melihat nota.</p><div class="side-tip-line"><span></span><span></span><span></span></div></div>
+  <div class="side-footer">Dibangunkan oleh<br><strong>Bean Loko Edu</strong></div>
+</aside>
+<div class="page">
+  <header class="topbar">
+    <div class="mobile-brand"><span class="logo small brand-logo" aria-hidden="true"></span><b>Sejarah<span class="brand-accent">One</span></b></div>
+    <div class="breadcrumb" id="breadcrumb">Pembelajaran <span>/</span> Utama</div>
+    <form class="search" id="searchForm" role="search">
+      <span aria-hidden="true" class="search-icon"></span><input id="search" type="search" placeholder="Cari bab, tokoh atau fakta..." aria-label="Cari nota di semua tingkatan" autocomplete="off">
+      <button type="submit" aria-label="Cari">Cari</button>
+    </form>
+    <button class="student-profile" id="profileButton" type="button" title="Profil pelajar"><span class="profile-avatar" aria-hidden="true">P</span><span><b id="profileName">Pelajar</b><small id="profileLevel">Tingkatan 1</small></span></button>
+    <button class="progress-chip" data-view="progress"><span class="mini-ring"></span><span id="topProgress">0/46</span><span class="chip-text"> dipelajari</span></button>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <footer class="footer">SejarahOne · Nota ulang kaji tambahan, bukan pengganti buku teks. <span>Dibangunkan oleh <b>Bean Loko Edu</b></span></footer>
+</div>
+<nav class="mobile-nav" aria-label="Menu mudah alih">
+  <button data-view="home" class="active"><span>⌂</span>Utama</button>
+  <button data-view="chapters"><span>▤</span>Bab</button>
+  <button data-view="practice"><span>✎</span>Latihan</button>
+  <button data-view="exam"><span>▧</span>Ujian</button>
+  <button data-view="flash"><span>◇</span>Imbas</button>
+  <button data-view="progress"><span>▥</span>Kemajuan</button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="api-config.js"></script><script src="notes.js"></script><script src="questions.js"></script><script src="app.js"></script>
+</body>
+</html>

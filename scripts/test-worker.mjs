@@ -62,3 +62,24 @@ assert.equal((await req("/api/teacher/withdraw",{id:created.id},alice)).status,"
 assert.equal((await req(practice)).questions.length,0);
 assert.ok(calls>0);
 console.log("PASS: assets, Firebase account lookup, project/provider checks, rejected forged identity, direct publishing, validation, bank filters, ownership and withdrawal");
+
+// Cross-origin GitHub Pages requests: exact origin only, no cookies or wildcard.
+const pages="https://beanloko.github.io",unknown="https://untrusted.example";
+const makeRequest=(path,method,headers,body)=>worker.fetch(new Request("https://sejarah.test"+path,{method,headers,body}),env);
+let cross=await makeRequest("/api/teacher/status","OPTIONS",{"origin":pages,"access-control-request-method":"POST","access-control-request-headers":"authorization,content-type"});
+assert.equal(cross.status,204);
+assert.equal(cross.headers.get("access-control-allow-origin"),pages);
+assert.ok(cross.headers.get("access-control-allow-headers").includes("Authorization"));
+cross=await makeRequest(practice,"GET",{origin:pages});
+assert.equal(cross.status,200);assert.equal(cross.headers.get("access-control-allow-origin"),pages);
+cross=await makeRequest("/api/teacher/status","GET",{origin:pages,authorization:"Bearer "+alice});
+assert.equal(cross.status,200);assert.equal((await cross.json()).authenticated,true);
+cross=await makeRequest("/api/teacher/questions","POST",{origin:pages,"content-type":"application/json",authorization:"Bearer "+bob},JSON.stringify(q));
+assert.equal(cross.status,201);assert.equal(cross.headers.get("access-control-allow-origin"),pages);
+cross=await makeRequest("/api/teacher/questions","POST",{origin:unknown,"content-type":"application/json",authorization:"Bearer "+bob},JSON.stringify(q));
+assert.equal(cross.status,403);assert.equal(cross.headers.get("access-control-allow-origin"),null);
+cross=await makeRequest("/api/teacher/questions","POST",{origin:pages,"content-type":"application/json"},JSON.stringify(q));
+assert.equal(cross.status,401);assert.equal(cross.headers.get("access-control-allow-origin"),pages);
+cross=await makeRequest("/api/teacher/questions","OPTIONS",{"origin":unknown,"access-control-request-method":"POST","access-control-request-headers":"authorization,content-type"});
+assert.equal(cross.status,403);
+console.log("PASS: GitHub Pages preflight, exact allowed origin, public read, Google-authenticated cross-origin publish, denied unknown origin and unauthenticated writes");

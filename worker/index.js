@@ -3,6 +3,23 @@ const JSON_HEADERS={"content-type":"application/json; charset=utf-8","cache-cont
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:JSON_HEADERS});
 const err=(message,status=400)=>json({error:message},status);
 const now=()=>Date.now();
+const PAGES_ORIGIN="https://beanloko.github.io";
+function getCorsOrigin(req,url){
+ const origin=req.headers.get("origin");
+ return !origin||origin===url.origin||origin===PAGES_ORIGIN;
+}
+function addCors(response,req){
+ const origin=req.headers.get("origin");
+ const headers=new Headers(response.headers);
+ headers.set("Vary","Origin");
+ if(origin===PAGES_ORIGIN){
+  headers.set("Access-Control-Allow-Origin",PAGES_ORIGIN);
+  headers.set("Access-Control-Allow-Methods","GET, POST, OPTIONS");
+  headers.set("Access-Control-Allow-Headers","Authorization, Content-Type");
+  headers.set("Access-Control-Max-Age","600");
+ }
+ return new Response(response.body,{status:response.status,headers});
+}
 function clean(s,max){return typeof s==="string"?s.trim().slice(0,max):""}
 function integer(v){return v===null||v===undefined||v===""?null:Number(v)}
 function tokenClaims(token){
@@ -53,10 +70,6 @@ function validateQuestion(v){
 async function api(req,env,url){
  const db=env.DB;if(!db)return err("Bank soalan belum bersedia.",503);
  const path=url.pathname,method=req.method;
- if(method==="POST"){
-  const origin=req.headers.get("origin");
-  if(origin&&origin!==url.origin)return err("Permintaan rentas laman tidak dibenarkan.",403)
- }
  if(path==="/api/questions"&&method==="GET"){
   const level=integer(url.searchParams.get("level")),scope=url.searchParams.get("scope"),chapterId=url.searchParams.get("chapter"),curriculum=url.searchParams.get("curriculum")||"KSSM",set=integer(url.searchParams.get("set"));
   if(!Number.isInteger(level)||level<1||level>5||!["KSSM","KP2027"].includes(curriculum)||(curriculum==="KP2027"&&level!==1)||!["practice","exam"].includes(scope))return err("Penapis tidak sah.");
@@ -94,7 +107,17 @@ async function api(req,env,url){
 }
 export default {async fetch(req,env){
  const url=new URL(req.url);
- if(url.pathname.startsWith("/api/")){try{return await api(req,env,url)}catch(e){console.error("API error",e?.message||"unknown");return err("Bank soalan tidak dapat memproses permintaan. Cuba semula.",500)}}
+ if(url.pathname.startsWith("/api/")){
+  if(!getCorsOrigin(req,url))return addCors(err("Permintaan rentas laman tidak dibenarkan.",403),req);
+  if(req.method==="OPTIONS"){
+   const requestedMethod=req.headers.get("Access-Control-Request-Method");
+   const requestedHeaders=(req.headers.get("Access-Control-Request-Headers")||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+   if(!["GET","POST"].includes(requestedMethod)||requestedHeaders.some(h=>!["authorization","content-type"].includes(h)))return addCors(err("Permintaan rentas laman tidak sah.",403),req);
+   return addCors(new Response(null,{status:204}),req);
+  }
+  try{return addCors(await api(req,env,url),req)}
+  catch(e){console.error("API error",e?.message||"unknown");return addCors(err("Bank soalan tidak dapat memproses permintaan. Cuba semula.",500),req)}
+ }
  if(req.method!=="GET"&&req.method!=="HEAD")return new Response("Method not allowed",{status:405});
  const key=url.pathname==="/"?"/index.html":url.pathname;
  const a=ASSETS[key];if(!a)return new Response("Halaman tidak dijumpai",{status:404});
