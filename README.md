@@ -34,7 +34,7 @@ Pratonton: http://localhost:4173. Pratonton menggunakan pangkalan data SQLite se
 
 ## GitHub Pages
 
-Alamat utama yang dirancang: https://beanloko.github.io/sejarahone/
+Alamat utama yang dirancang: https://beanloko.github.io/SejarahOne
 
 Jalankan `npm run pages:build` untuk menyegerakkan fail web statik ke folder `docs/`.
 Dalam GitHub, pilih Settings → Pages → Deploy from a branch → `main` → `/docs`.
